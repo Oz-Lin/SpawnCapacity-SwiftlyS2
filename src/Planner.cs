@@ -4,7 +4,7 @@ namespace SpawnCapacity;
 
 public enum Side { Terrorist, CounterTerrorist }
 public readonly record struct Spot(Side Side, Vector3 Position, float Yaw);
-public sealed record Settings
+public abstract record SpawnPolicy
 {
     public int TargetT { get; init; } = 32;
     public int TargetCT { get; init; } = 32;
@@ -12,6 +12,10 @@ public sealed record Settings
     public int Spacing { get; init; } = 40;
     public int MaxProbes { get; init; } = 360;
     public bool AutoGenerate { get; init; } = true;
+}
+public sealed record Settings : SpawnPolicy
+{
+    public bool Enabled { get; init; } = true;
     public List<ExplicitSpot> Points { get; init; } = [];
     public int Target(Side side) => side == Side.Terrorist ? TargetT : TargetCT;
     public void Validate()

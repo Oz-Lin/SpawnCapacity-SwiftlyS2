@@ -42,6 +42,67 @@ Invalid(b with {Spacing=16});
 Invalid(b with {TargetT=0});
 Invalid(b with {Points=[new("Spectator",0,0,0,0)]});
 Invalid(b with {Points=[new("T",float.NaN,0,0,0)]});
+var pluginPath = Path.Combine(Path.GetTempPath(), "spawn-capacity-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(pluginPath);
+try
+{
+    var defaultsFile = Path.Combine(pluginPath, "defaults.json");
+    string FileFor(string name) => Path.Combine(pluginPath, "maps", name + ".json");
+    Settings? Read(string name, out bool created) => MapConfig.Load(pluginPath, name, out created);
+    void Reject(string name)
+    {
+        bool bad = false;
+        try { Read(name, out _); }
+        catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { bad = true; }
+        Check(bad, $"invalid config rejected: {name}");
+    }
+    var template = Read("ze_a", out bool made);
+    Check(made && template is { Enabled: false, AutoGenerate: true, TargetT: 32, TargetCT: 32 },
+        "missing file generated with safe default targets");
+    Check(File.ReadAllText(FileFor("ze_a")).Contains("\"Enabled\": false"), "disabled flag written explicitly");
+    Check(Read("ze_a", out made) is { Enabled: false } && !made, "second load does not recreate template");
+    Check(Read("../outside", out made) is null && !made, "unsafe map name is rejected");
+    File.WriteAllText(FileFor("ze_existing"), "{/*comment*/ \"TargetT\": 17,}");
+    var original = File.ReadAllBytes(FileFor("ze_existing"));
+    Check(Read("ze_existing", out made) is { Enabled: true, TargetT: 17, TargetCT: 32 } && !made,
+        "legacy map stays active with original defaults");
+    Check(original.SequenceEqual(File.ReadAllBytes(FileFor("ze_existing"))), "legacy content stays byte-for-byte intact");
+    File.WriteAllText(defaultsFile, """{"AutoCreateMapConfig":false}""");
+    Check(Read("ze_b", out made) is null && !made && !File.Exists(FileFor("ze_b")), "disable automatic file creation");
+    Check(Read("ze_existing", out made) is { Enabled: true } && !made, "global create toggle does not affect existing maps");
+    File.WriteAllText(defaultsFile, """{"MapDefaults":{"TargetT":27,"TargetCT":35,"AutoGenerate":false}}""");
+    Check(Read("ze_c", out made) is { Enabled: false, TargetT: 27, TargetCT: 35, AutoGenerate: false } && made,
+        "default activation remains off when omitted; placement is a separate setting");
+    File.WriteAllText(defaultsFile, """{"MapDefaults":{"Enabled":true,"Radius":80,"Spacing":48,"MaxProbes":64}}""");
+    Check(Read("ze_d", out made) is { Enabled: true, Radius: 80, Spacing: 48, MaxProbes: 64 } && made,
+        "explicit activation and placement defaults are applied on first map load");
+    Check(Read("ze_a", out made) is { Enabled: false, Radius: 224 } && !made, "default edits do not rewrite old templates");
+    var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+    {
+        var settings = Read("ze_concurrent", out bool created);
+        return (settings, created);
+    })));
+    Check(results.Count(r => r.created) == 1 && results.All(r => r.settings is { Enabled: true, Radius: 80 }),
+        "parallel readers see one complete published template");
+    Check(!Directory.EnumerateFiles(Path.Combine(pluginPath, "maps"), "*.tmp").Any(), "no leftover temporary files");
+
+    File.WriteAllText(defaultsFile, """{"MapDefaults":{"TargetCT":0}}""");
+    Reject("ze_invalid_defaults");
+    Check(!File.Exists(FileFor("ze_invalid_defaults")), "invalid defaults create no file");
+    Reject("ze_existing");
+    File.WriteAllText(defaultsFile, """{"MapDefaults":null}""");
+    Reject("ze_null_defaults");
+    File.WriteAllText(defaultsFile, """{"MapDefaults":{"Typo":true}}""");
+    Reject("ze_unknown_default");
+    File.Delete(defaultsFile);
+    File.WriteAllText(FileFor("ze_bad_map"), "null");
+    Reject("ze_bad_map");
+    Check(File.ReadAllText(FileFor("ze_bad_map")) == "null", "invalid maps are never overwritten");
+    File.WriteAllText(FileFor("ze_oversize"), new string(' ', 65537));
+    Reject("ze_oversize");
+}
+finally { Directory.Delete(pluginPath, recursive: true); }
+
 Console.WriteLine($"Passed {checks} spawn capacity policy checks.");
 
 sealed class TestWorld:IGeometry

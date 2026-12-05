@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.EntitySystem;
@@ -12,7 +11,7 @@ using SwiftlyS2.Shared.SchemaDefinitions;
 
 namespace SpawnCapacity;
 
-[PluginMetadata(Id="SpawnCapacity",Version="0.1.0",Name="Spawn Capacity",Author="OZLIN",
+[PluginMetadata(Id="SpawnCapacity",Version="0.1.1",Name="Spawn Capacity",Author="OZLIN",
     Description="Add validated native T and CT spawn points on opted-in maps.")]
 public sealed class Plugin(ISwiftlyCore core) : BasePlugin(core)
 {
@@ -66,19 +65,15 @@ public sealed class Plugin(ISwiftlyCore core) : BasePlugin(core)
     {
         Reset();
         string name=e.MapName.Replace('\\','/').Split('/').Last();
-        if(name.Length is <1 or >120 || name.Any(ch=>!char.IsAsciiLetterOrDigit(ch)&&ch!='_'&&ch!='-')) return;
+        if(!MapConfig.ValidMapName(name)) return;
         map=name;
         try
         {
-            var file=Path.Combine(Core.PluginPath,"maps",map+".json");
-            if(!File.Exists(file)) return;
-            if(new FileInfo(file).Length>65536) throw new InvalidDataException("Map settings exceed 64 KiB.");
-            settings=JsonSerializer.Deserialize<Settings>(File.ReadAllText(file),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive=true, AllowTrailingCommas=true,
-                    ReadCommentHandling=JsonCommentHandling.Skip,
-                    UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
-                ?? throw new InvalidDataException("Empty configuration.");
-            settings.Validate();
+            var config = MapConfig.Load(Core.PluginPath, map, out bool created);
+            if (created)
+                Core.Logger.LogInformation("Spawn Capacity created maps/{Map}.json (Enabled={Enabled}).", map, config?.Enabled);
+            if (config is not { Enabled: true }) return;
+            settings = config;
             waiting=true;
         }
         catch(Exception ex)
