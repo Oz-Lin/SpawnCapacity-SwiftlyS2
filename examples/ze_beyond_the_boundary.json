@@ -1,0 +1,9 @@
+{
+  "TargetT": 32,
+  "TargetCT": 32,
+  "Radius": 224,
+  "Spacing": 40,
+  "MaxProbes": 360,
+  "AutoGenerate": true,
+  "Points": []
+}
